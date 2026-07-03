@@ -1,0 +1,6 @@
+pandas
+requests
+boto3
+pyarrow
+pyspark
+trino

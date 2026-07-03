@@ -1,0 +1,184 @@
+services:
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: tiki-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: 12345678
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: tiki-minio-init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 admin 12345678; do sleep 2; done;
+      mc mb --ignore-existing local/raw-data;
+      mc mb --ignore-existing local/warehouse;
+      exit 0;
+      "
+
+  postgres:
+    image: postgres:16
+    container_name: tiki-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: iceberg
+      POSTGRES_USER: iceberg
+      POSTGRES_PASSWORD: iceberg
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d
+
+  trino:
+    image: trinodb/trino:latest
+    container_name: tiki-trino
+    depends_on:
+      - minio
+      - postgres
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./trino/catalog:/etc/trino/catalog
+
+  crawler-job:
+    build:
+      context: .
+      dockerfile: crawler/Dockerfile
+    image: tiki-crawler:latest
+    depends_on:
+      - minio
+    profiles:
+      - jobs
+    environment:
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: admin
+      MINIO_SECRET_KEY: 12345678
+      MINIO_BUCKET: raw-data
+
+  spark-iceberg-loader:
+    build:
+      context: .
+      dockerfile: spark/Dockerfile
+    image: tiki-spark-loader:latest
+    container_name: tiki-spark-iceberg-loader
+    depends_on:
+      - minio
+      - postgres
+    profiles:
+      - jobs
+    environment:
+      HOME: /tmp
+
+  dbt-job:
+    build:
+      context: .
+      dockerfile: dbt_tiki/Dockerfile
+    image: tiki-dbt:latest
+    depends_on:
+      - trino
+    profiles:
+      - jobs
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: 8080
+      TRINO_USER: admin
+
+  airflow-postgres:
+    image: postgres:16
+    container_name: tiki-airflow-postgres
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+
+  airflow-init:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    image: tiki-airflow:latest
+    container_name: tiki-airflow-init
+    user: "0:0"
+    depends_on:
+      - airflow-postgres
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+      AIRFLOW__WEBSERVER__SECRET_KEY: tiki-airflow-local-secret-key
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./visualize:/opt/airflow/visualize
+      - ./reports:/opt/airflow/reports
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: >
+      bash -c "
+      airflow db migrate &&
+      airflow users create
+      --username admin
+      --password admin
+      --firstname Admin
+      --lastname User
+      --role Admin
+      --email admin@example.com || true
+      "
+
+  airflow-webserver:
+    image: tiki-airflow:latest
+    container_name: tiki-airflow-webserver
+    user: "0:0"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+      AIRFLOW__WEBSERVER__SECRET_KEY: tiki-airflow-local-secret-key
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./visualize:/opt/airflow/visualize
+      - ./reports:/opt/airflow/reports
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: webserver
+
+  airflow-scheduler:
+    image: tiki-airflow:latest
+    container_name: tiki-airflow-scheduler
+    user: "0:0"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "True"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres:5432/airflow
+      AIRFLOW__WEBSERVER__SECRET_KEY: tiki-airflow-local-secret-key
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./visualize:/opt/airflow/visualize
+      - ./reports:/opt/airflow/reports
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: scheduler
+
+volumes:
+  minio_data:
+  postgres_data:
+  airflow_postgres_data:

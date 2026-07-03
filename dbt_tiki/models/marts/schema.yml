@@ -1,0 +1,12 @@
+models:
+  - name: mart_brand_performance
+    columns:
+      - name: brand_name
+        tests:
+          - not_null
+
+  - name: mart_category_performance
+    columns:
+      - name: category_name
+        tests:
+          - not_null

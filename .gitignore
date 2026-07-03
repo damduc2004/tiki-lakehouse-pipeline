@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Local data and generated reports
+data/
+reports/
+
+# dbt artifacts
+dbt_tiki/target/
+dbt_tiki/logs/
+logs/
+
+# Airflow local artifacts
+airflow/logs/
+airflow/plugins/
+
+# Local editor/session files
+.vscode/
+*.session.sql
+dbt_tiki/.user.yml
+*.ipynb
+
+# Environment files
+.env
+.env.*
+
+# OS files
+Thumbs.db
+.DS_Store

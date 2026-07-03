@@ -1,0 +1,12 @@
+name: "dbt_tiki"
+version: "1.0.0"
+config-version: 2
+
+profile: "dbt_tiki"
+
+model-paths: ["models"]
+
+models:
+  dbt_tiki:
+    staging:
+      +materialized: table

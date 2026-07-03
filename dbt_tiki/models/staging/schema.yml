@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: stg_tiki_lam_dep_suc_khoe
+    description: "Silver staging table for Tiki beauty and health products."
+    columns:
+      - name: product_id
+        description: "Product ID from Tiki."
+        tests:
+          - not_null
+
+      - name: product_name
+        description: "Product name from Tiki."
+        tests:
+          - not_null
+
+      - name: price
+        description: "Current selling price."
+        tests:
+          - not_null
+
+      - name: product_url
+        description: "Full product URL."
+
+      - name: extracted_at
+        description: "Timestamp when product data was crawled."
+        tests:
+          - not_null

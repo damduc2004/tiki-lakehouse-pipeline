@@ -1,0 +1,9 @@
+data/
+dbt_tiki/logs/
+dbt_tiki/target/
+logs/
+.git/
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+**/__pycache__/
+*.pyc
